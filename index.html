@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Horror Escape: The Forgotten Basement</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            color: #fff;
+            overflow: hidden;
+            font-family: 'Pretendard', sans-serif;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            margin: 0 auto;
+            cursor: none;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        .overlay-center {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            pointer-events: auto;
+        }
+        #keypad-modal {
+            display: none;
+            background: rgba(10, 10, 10, 0.98);
+            border: 2px solid #600;
+            padding: 20px;
+            border-radius: 5px;
+            pointer-events: auto;
+            box-shadow: 0 0 20px rgba(255, 0, 0, 0.3);
+        }
+        .key-btn {
+            background: #1a1a1a;
+            border: 1px solid #400;
+            color: #888;
+            padding: 15px;
+            margin: 5px;
+            width: 60px;
+            cursor: pointer;
+            font-size: 1.2rem;
+            transition: all 0.1s;
+        }
+        .key-btn:active { background: #600; color: white; }
+        
+        /* 점프스케어 연출 */
+        #jumpscare-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: #000;
+            display: none;
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        .shake-anim {
+            animation: shake 0.1s infinite;
+        }
+
+        @keyframes shake {
+            0% { transform: translate(0, 0) scale(1); filter: invert(0); }
+            25% { transform: translate(-10px, 10px) scale(1.1); filter: invert(0.2) sepia(0.5) saturate(2); }
+            50% { transform: translate(10px, -10px) scale(1.05); }
+            75% { transform: translate(-15px, -5px) scale(1.15); filter: contrast(150%); }
+            100% { transform: translate(15px, 15px) scale(1.1); }
+        }
+
+        .blood-text {
+            color: #f00;
+            text-shadow: 0 0 10px #f00, 0 0 20px #000;
+            font-family: serif;
+            letter-spacing: -2px;
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="ui-layer">
+    <div id="start-screen" class="overlay-center">
+        <h1 class="text-7xl font-bold text-red-900 mb-8 tracking-tighter filter blur-[0.5px]">잊혀진 지하실</h1>
+        <p class="text-gray-500 mb-6 italic">"어둠 속에서 무언가 당신을 지켜보고 있습니다."</p>
+        <button onclick="startGame()" class="border border-red-900 text-red-700 px-12 py-3 hover:bg-red-950 transition-all duration-700">
+            조사 시작
+        </button>
+    </div>
+
+    <div id="keypad-modal" class="overlay-center">
+        <div class="bg-black p-4 mb-4 border border-red-950 text-red-800 text-3xl tracking-widest h-16 flex items-center justify-center font-mono" id="keypad-display"></div>
+        <div class="grid grid-cols-3 gap-2">
+            <button class="key-btn" onclick="pressKey('1')">1</button>
+            <button class="key-btn" onclick="pressKey('2')">2</button>
+            <button class="key-btn" onclick="pressKey('3')">3</button>
+            <button class="key-btn" onclick="pressKey('4')">4</button>
+            <button class="key-btn" onclick="pressKey('5')">5</button>
+            <button class="key-btn" onclick="pressKey('6')">6</button>
+            <button class="key-btn" onclick="pressKey('7')">7</button>
+            <button class="key-btn" onclick="pressKey('8')">8</button>
+            <button class="key-btn" onclick="pressKey('9')">9</button>
+            <button class="key-btn text-red-900" onclick="closeKeypad()">X</button>
+            <button class="key-btn" onclick="pressKey('0')">0</button>
+            <button class="key-btn text-green-900" onclick="checkCode()">OK</button>
+        </div>
+    </div>
+
+    <div id="status-bar" class="absolute top-5 left-5 text-xs text-red-900 uppercase tracking-widest hidden">
+        <div id="inventory-list">인벤토리: 없음</div>
+    </div>
+
+    <div id="message-toast" class="absolute bottom-24 w-full text-center text-red-700 text-lg font-light opacity-0 transition-opacity duration-700"></div>
+</div>
+
+<div id="jumpscare-overlay">
+    <div class="shake-anim flex flex-col items-center">
+        <svg width="400" height="400" viewBox="0 0 24 24" fill="none" stroke="#200" stroke-width="0.3" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 2C7 2 3 6 3 11C3 14 5 17 8 19L8 22H16L16 19C19 17 21 14 21 11C21 6 17 2 12 2Z" fill="#080808"/>
+            <circle cx="9" cy="10" r="1.5" fill="#f00">
+                <animate attributeName="opacity" values="1;0.2;1" dur="0.15s" repeatCount="indefinite" />
+            </circle>
+            <circle cx="15" cy="10" r="1.5" fill="#f00">
+                <animate attributeName="opacity" values="1;0.2;1" dur="0.15s" repeatCount="indefinite" />
+            </circle>
+        </svg>
+        <h2 class="blood-text text-8xl mt-4">찾았다</h2>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const jumpscareOverlay = document.getElementById('jumpscare-overlay');
+    const keypadModal = document.getElementById('keypad-modal');
+    const keypadDisplay = document.getElementById('keypad-display');
+    const messageToast = document.getElementById('message-toast');
+    const inventoryList = document.getElementById('inventory-list');
+    const statusBar = document.getElementById('status-bar');
+
+    let gameState = 'START';
+    let mouse = { x: window.innerWidth/2, y: window.innerHeight/2 };
+    let inventory = [];
+    let keypadInput = "";
+    const correctCode = "4209";
+
+    // 확장된 오브젝트 리스트
+    const objects = [
+        { id: 'box', x: 150, y: 450, w: 100, h: 70, color: '#1a100a', item: '쪽지', hint: "낡은 상자 바닥에서 쪽지를 발견했다... '첫 번째는 4, 두 번째는 2...'" },
+        { id: 'cabinet', x: 680, y: 320, w: 120, h: 250, color: '#0d0d0d', item: '열쇠', hint: "캐비닛 안쪽 깊숙한 곳에서 차가운 열쇠를 꺼냈다." },
+        { id: 'door', x: 420, y: 150, w: 140, h: 220, color: '#050505', type: 'door' },
+        { id: 'picture', x: 750, y: 100, w: 80, h: 100, color: '#151515', desc: "오래된 초상화다. 눈 부분이 파여 있다.", hint: "액자 뒤에 무언가 적혀 있다... '세 번째는 0...'" },
+        { id: 'drain', x: 200, y: 150, w: 60, h: 60, color: '#0a0a0a', desc: "하수구에서 악취가 난다.", hint: "하수구 틈새에 숫자가 새겨져 있다... '마지막은 9.'" },
+        { id: 'barrel', x: 50, y: 300, w: 90, h: 120, color: '#121212', desc: "텅 빈 드럼통이다. 안쪽이 붉게 물들어 있다." }
+    ];
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    window.addEventListener('mousemove', (e) => {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+    });
+
+    window.addEventListener('mousedown', (e) => {
+        if (gameState !== 'PLAYING') return;
+
+        let interacted = false;
+        objects.forEach(obj => {
+            if (e.clientX >= obj.x && e.clientX <= obj.x + obj.w &&
+                e.clientY >= obj.y && e.clientY <= obj.y + obj.h) {
+                handleInteraction(obj);
+                interacted = true;
+            }
+        });
+        
+        // 헛발질 클릭 시 낮은 확률로 점프스케어
+        if (!interacted && Math.random() < 0.02) triggerJumpscare();
+    });
+
+    function handleInteraction(obj) {
+        if (obj.type === 'door') {
+            if (inventory.includes('열쇠')) {
+                openKeypad();
+            } else {
+                showMessage("문이 잠겨 있다. 열쇠가 필요하다.");
+                if (Math.random() < 0.6) triggerJumpscare();
+            }
+        } else if (obj.item) {
+            if (!inventory.includes(obj.item)) {
+                inventory.push(obj.item);
+                showMessage(obj.hint);
+                updateInventoryUI();
+                if (Math.random() < 0.2) triggerJumpscare();
+            } else {
+                showMessage("더 이상 조사할 것이 없다.");
+            }
+        } else {
+            // 단순 조사 포인트
+            showMessage(obj.hint || obj.desc);
+            if (Math.random() < 0.1) triggerJumpscare();
+        }
+    }
+
+    function showMessage(text) {
+        messageToast.innerText = text;
+        messageToast.style.opacity = '1';
+        setTimeout(() => { messageToast.style.opacity = '0'; }, 3500);
+    }
+
+    function updateInventoryUI() {
+        inventoryList.innerText = `소지품: ${inventory.join(', ')}`;
+    }
+
+    function triggerJumpscare() {
+        jumpscareOverlay.style.display = 'flex';
+        document.body.classList.add('shake-anim');
+        
+        setTimeout(() => {
+            jumpscareOverlay.style.display = 'none';
+            document.body.classList.remove('shake-anim');
+        }, 500);
+    }
+
+    function startGame() {
+        gameState = 'PLAYING';
+        document.getElementById('start-screen').style.display = 'none';
+        statusBar.style.display = 'block';
+        requestAnimationFrame(gameLoop);
+    }
+
+    function openKeypad() {
+        gameState = 'KEYPAD';
+        keypadModal.style.display = 'block';
+        keypadInput = "";
+        keypadDisplay.innerText = "";
+    }
+
+    function closeKeypad() {
+        gameState = 'PLAYING';
+        keypadModal.style.display = 'none';
+    }
+
+    function pressKey(num) {
+        if (keypadInput.length < 4) {
+            keypadInput += num;
+            keypadDisplay.innerText = keypadInput;
+        }
+    }
+
+    function checkCode() {
+        if (keypadInput === correctCode) {
+            gameState = 'WIN';
+            keypadModal.style.display = 'none';
+            showWinScreen();
+        } else {
+            keypadInput = "";
+            keypadDisplay.innerText = "WRONG";
+            triggerJumpscare();
+            setTimeout(() => { keypadDisplay.innerText = ""; }, 500);
+        }
+    }
+
+    function showWinScreen() {
+        ctx.fillStyle = 'black';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        document.body.innerHTML = `
+            <div class="overlay-center">
+                <h1 class="text-4xl text-gray-400 mb-4 tracking-[1.5rem] font-serif">탈출 성공</h1>
+                <p class="text-gray-600 text-sm">지상으로 향하는 계단에 첫발을 내디뎠습니다.</p>
+                <button onclick="location.reload()" class="mt-24 text-xs text-red-950 hover:text-red-600 transition-colors uppercase tracking-widest">다시 시작하기</button>
+            </div>
+        `;
+    }
+
+    function draw() {
+        // 배경
+        ctx.fillStyle = '#010101';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 환경 데코레이션 (희미한 노이즈 및 먼지)
+        for(let i=0; i<30; i++) {
+            ctx.fillStyle = `rgba(100, 0, 0, ${Math.random() * 0.08})`;
+            ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 2, 2);
+        }
+
+        // 오브젝트 드로잉
+        objects.forEach(obj => {
+            // 본체
+            ctx.fillStyle = obj.color;
+            ctx.fillRect(obj.x, obj.y, obj.w, obj.h);
+            
+            // 디테일 테두리
+            ctx.strokeStyle = '#0a0a0a';
+            ctx.strokeRect(obj.x, obj.y, obj.w, obj.h);
+            
+            // 거리 기반 힌트 텍스트
+            const dx = mouse.x - (obj.x + obj.w/2);
+            const dy = mouse.y - (obj.y + obj.h/2);
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            
+            if (dist < 200) {
+                ctx.fillStyle = `rgba(150, 0, 0, ${(200 - dist) / 200})`;
+                ctx.font = '11px serif';
+                ctx.fillText('[ 조사 ]', obj.x + 10, obj.y - 10);
+            }
+        });
+
+        // 손전등 효과 (가시 범위 확장)
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-in';
+        // 밝기 및 범위 키움 (200 -> 280)
+        const gradient = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, 280);
+        gradient.addColorStop(0, 'rgba(0,0,0,1)');
+        gradient.addColorStop(0.4, 'rgba(0,0,0,0.8)');
+        gradient.addColorStop(0.8, 'rgba(0,0,0,0.2)');
+        gradient.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.restore();
+
+        // 어둠 마스크
+        ctx.fillStyle = 'rgba(0,0,0,0.95)';
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.globalCompositeOperation = 'source-over';
+        
+        // 아주 미세한 중심광 (중앙 부분 시야 확보)
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+        ctx.beginPath();
+        ctx.arc(mouse.x, mouse.y, 80, 0, Math.PI*2);
+        ctx.fill();
+    }
+
+    function gameLoop() {
+        if (gameState === 'PLAYING' || gameState === 'KEYPAD') {
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+    }
+</script>
+</body>
+</html>
